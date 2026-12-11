@@ -130,11 +130,12 @@ jobs:
               print('HATA: HUAWEI_CLIENT_ID, HUAWEI_CLIENT_SECRET ve HUAWEI_APP_ID secret tanimli olmalidir.', file=sys.stderr)
               sys.exit(1)
 
-          aab_list = sorted(glob.glob('build/app/outputs/bundle/release/*.aab'))
-          if not aab_list:
-              print('HATA: build/app/outputs/bundle/release/*.aab bulunamadi.', file=sys.stderr)
+          apk_list = sorted(glob.glob('build/app/outputs/flutter-apk/*.apk'))
+          if not apk_list:
+              print('HATA: build/app/outputs/flutter-apk/*.apk bulunamadi.', file=sys.stderr)
               sys.exit(1)
-          aab_path = aab_list[0]
+          preferred = [p for p in apk_list if os.path.basename(p) == 'app-release.apk']
+          aab_path = preferred[0] if preferred else apk_list[0]
           file_name = os.path.basename(aab_path)
           with open(aab_path, 'rb') as f:
               aab_bytes = f.read()
