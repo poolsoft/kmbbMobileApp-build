@@ -11,6 +11,8 @@ on:
         options:
           - private_release
           - play_store_internal
+          - appgallery_draft
+          - play_and_appgallery
 
 jobs:
   build-and-deploy:
@@ -93,7 +95,7 @@ jobs:
           fi
 
       - name: Google Play Console Dahili Teste Yukle
-        if: ${{ github.event.inputs.hedef == 'play_store_internal' && env.HAVE_PLAY_KEY == 'true' }}
+        if: ${{ (github.event.inputs.hedef == 'play_store_internal' || github.event.inputs.hedef == 'play_and_appgallery') && env.HAVE_PLAY_KEY == 'true' }}
         env:
           HAVE_PLAY_KEY: ${{ secrets.PLAY_STORE_JSON_KEY != '' }}
         uses: r0adkll/upload-google-play@v1
@@ -103,3 +105,120 @@ jobs:
           releaseFiles: build/app/outputs/bundle/release/*.aab
           track: internal
           status: completed
+
+      - name: Huawei AppGallery Connect Taslak Yukle
+        if: ${{ github.event.inputs.hedef == 'appgallery_draft' || github.event.inputs.hedef == 'play_and_appgallery' }}
+        env:
+          HUAWEI_CLIENT_ID: ${{ secrets.HUAWEI_CLIENT_ID }}
+          HUAWEI_CLIENT_SECRET: ${{ secrets.HUAWEI_CLIENT_SECRET }}
+          HUAWEI_APP_ID: ${{ secrets.HUAWEI_APP_ID }}
+        run: |
+          python3 - <<'PY'
+          import glob
+          import hashlib
+          import json
+          import os
+          import sys
+          import urllib.parse
+          import urllib.request
+
+          client_id = os.environ.get('HUAWEI_CLIENT_ID', '').strip()
+          client_secret = os.environ.get('HUAWEI_CLIENT_SECRET', '').strip()
+          app_id = os.environ.get('HUAWEI_APP_ID', '').strip()
+          if not client_id or not client_secret or not app_id:
+              print('HATA: HUAWEI_CLIENT_ID, HUAWEI_CLIENT_SECRET ve HUAWEI_APP_ID secret tanimli olmalidir.', file=sys.stderr)
+              sys.exit(1)
+
+          aab_list = sorted(glob.glob('build/app/outputs/bundle/release/*.aab'))
+          if not aab_list:
+              print('HATA: build/app/outputs/bundle/release/*.aab bulunamadi.', file=sys.stderr)
+              sys.exit(1)
+          aab_path = aab_list[0]
+          file_name = os.path.basename(aab_path)
+          with open(aab_path, 'rb') as f:
+              aab_bytes = f.read()
+          content_length = len(aab_bytes)
+          sha256_hex = hashlib.sha256(aab_bytes).hexdigest()
+
+          def json_request(url, method='GET', payload=None, headers=None):
+              data = json.dumps(payload).encode('utf-8') if payload is not None else None
+              req = urllib.request.Request(url, data=data, method=method)
+              req.add_header('Content-Type', 'application/json')
+              for k, v in (headers or {}).items():
+                  req.add_header(k, v)
+              with urllib.request.urlopen(req, timeout=60) as resp:
+                  return json.loads(resp.read().decode('utf-8'))
+
+          token_resp = json_request(
+              'https://connect-api.cloud.huawei.com/api/oauth2/v1/token',
+              method='POST',
+              payload={
+                  'grant_type': 'client_credentials',
+                  'client_id': client_id,
+                  'client_secret': client_secret,
+              },
+          )
+          token = token_resp.get('access_token', '')
+          if not token:
+              print(f'HATA: AppGallery token alinamadi: {token_resp}', file=sys.stderr)
+              sys.exit(1)
+          print(f'::add-mask::{token}', flush=True)
+
+          agc_headers = {
+              'Authorization': f'Bearer {token}',
+              'client_id': client_id,
+          }
+
+          qs = urllib.parse.urlencode({
+              'appId': app_id,
+              'fileName': file_name,
+              'contentLength': str(content_length),
+              'sha256': sha256_hex,
+              'releaseType': '1',
+          })
+          upload_resp = json_request(
+              f'https://connect-api.cloud.huawei.com/api/publish/v2/upload-url/for-obs?{qs}',
+              method='GET',
+              headers=agc_headers,
+          )
+          if upload_resp.get('ret', {}).get('code') != 0:
+              print(f'HATA: upload-url alinamadi: {upload_resp}', file=sys.stderr)
+              sys.exit(1)
+
+          url_info = upload_resp.get('urlInfo', {})
+          obs_url = url_info.get('url', '')
+          obs_headers = url_info.get('headers', {}) or {}
+          object_id = upload_resp.get('objectId', '')
+          if not obs_url or not object_id:
+              print(f'HATA: upload-url yaniti eksik: {upload_resp}', file=sys.stderr)
+              sys.exit(1)
+
+          put_req = urllib.request.Request(obs_url, data=aab_bytes, method='PUT')
+          for k, v in obs_headers.items():
+              put_req.add_header(k, v)
+          with urllib.request.urlopen(put_req, timeout=300) as obs_resp:
+              if obs_resp.status not in (200, 201, 204):
+                  print(f'HATA: OBS yukleme HTTP {obs_resp.status}', file=sys.stderr)
+                  sys.exit(1)
+
+          bind_qs = urllib.parse.urlencode({'appId': app_id, 'releaseType': '1'})
+          bind_resp = json_request(
+              f'https://connect-api.cloud.huawei.com/api/publish/v2/app-file-info?{bind_qs}',
+              method='PUT',
+              headers=agc_headers,
+              payload={
+                  'fileType': 5,
+                  'files': [
+                      {
+                          'fileName': file_name,
+                          'fileDestUrl': object_id,
+                      }
+                  ],
+              },
+          )
+          if bind_resp.get('ret', {}).get('code') != 0:
+              print(f'HATA: app-file-info guncellenemedi: {bind_resp}', file=sys.stderr)
+              sys.exit(1)
+
+          print(f'AppGallery Connect taslak yuklemesi basarili: {file_name} ({content_length} bayt)')
+          PY
