@@ -1,0 +1,93 @@
+name: AppGallery Baglanti Testi
+
+on:
+  workflow_dispatch:
+
+jobs:
+  check-appgallery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Huawei AppGallery API Yetki Testi
+        env:
+          HUAWEI_CLIENT_ID: ${{ secrets.HUAWEI_CLIENT_ID }}
+          HUAWEI_CLIENT_SECRET: ${{ secrets.HUAWEI_CLIENT_SECRET }}
+          HUAWEI_APP_ID: ${{ secrets.HUAWEI_APP_ID }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          client_id = os.environ.get('HUAWEI_CLIENT_ID', '').strip()
+          client_secret = os.environ.get('HUAWEI_CLIENT_SECRET', '').strip()
+          app_id = os.environ.get('HUAWEI_APP_ID', '').strip()
+          if not client_id or not client_secret or not app_id:
+              print('HATA: Secret degerlerinden biri bos.', file=sys.stderr)
+              sys.exit(1)
+
+          def call_api(url, method='GET', payload=None, headers=None):
+              data = json.dumps(payload).encode('utf-8') if payload is not None else None
+              req = urllib.request.Request(url, data=data, method=method)
+              req.add_header('Content-Type', 'application/json')
+              for k, v in (headers or {}).items():
+                  req.add_header(k, v)
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as resp:
+                      return resp.status, resp.read().decode('utf-8', errors='replace')
+              except urllib.error.HTTPError as e:
+                  body = e.read().decode('utf-8', errors='replace')
+                  return e.code, body
+
+          st, body = call_api(
+              'https://connect-api.cloud.huawei.com/api/oauth2/v1/token',
+              method='POST',
+              payload={
+                  'grant_type': 'client_credentials',
+                  'client_id': client_id,
+                  'client_secret': client_secret,
+              },
+          )
+          print(f'TOKEN_HTTP={st}')
+          token_json = json.loads(body) if body.startswith('{') else {}
+          token = token_json.get('access_token', '')
+          if not token:
+              print(f'TOKEN_ERR={body}', file=sys.stderr)
+              sys.exit(1)
+          print(f'::add-mask::{token}', flush=True)
+          print('TOKEN_OK=true')
+
+          agc_headers = {
+              'Authorization': f'Bearer {token}',
+              'client_id': client_id,
+          }
+
+          qs1 = urllib.parse.urlencode({'appId': app_id})
+          st1, body1 = call_api(
+              f'https://connect-api.cloud.huawei.com/api/publish/v2/app-info?{qs1}',
+              method='GET',
+              headers=agc_headers,
+          )
+          print(f'APP_INFO_HTTP={st1}')
+          print(f'APP_INFO_BODY={body1}')
+
+          qs2 = urllib.parse.urlencode({
+              'appId': app_id,
+              'fileName': 'test.aab',
+              'contentLength': '1024',
+              'releaseType': '1',
+          })
+          st2, body2 = call_api(
+              f'https://connect-api.cloud.huawei.com/api/publish/v2/upload-url/for-obs?{qs2}',
+              method='GET',
+              headers=agc_headers,
+          )
+          print(f'UPLOAD_URL_HTTP={st2}')
+          print(f'UPLOAD_URL_BODY={body2}')
+
+          if st1 != 200 or st2 != 200:
+              sys.exit(1)
+          PY
