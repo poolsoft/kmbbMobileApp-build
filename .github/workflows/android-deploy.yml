@@ -25,10 +25,10 @@ jobs:
           AUTH_VAL: ${{ secrets.GIT_BASIC_AUTHORIZATION }}
         run: |
           if [[ "$AUTH_VAL" == ghp_* || "$AUTH_VAL" == github_pat_* ]]; then
-            git clone --branch flutter --single-branch https://${AUTH_VAL}@github.com/poolsoft/kmbbMobileApp.git .
+            git clone --branch main --single-branch https://${AUTH_VAL}@github.com/poolsoft/kmbbMobileApp.git .
           else
             git config --global http.https://github.com/.extraheader "AUTHORIZATION: basic $AUTH_VAL"
-            git clone --branch flutter --single-branch https://github.com/poolsoft/kmbbMobileApp.git .
+            git clone --branch main --single-branch https://github.com/poolsoft/kmbbMobileApp.git .
           fi
 
       - name: Java 17 Kurulumu

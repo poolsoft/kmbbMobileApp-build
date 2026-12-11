@@ -56,7 +56,7 @@ jobs:
           fi
           echo "::add-mask::$AUTH_VAL"
           git config --global http.https://github.com/.extraheader "AUTHORIZATION: basic $AUTH_VAL"
-          git clone --branch flutter --single-branch https://github.com/poolsoft/kmbbMobileApp.git .
+          git clone --branch main --single-branch https://github.com/poolsoft/kmbbMobileApp.git .
 
       - name: Flutter Kurulumu
         uses: subosito/flutter-action@v2
