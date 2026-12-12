@@ -58,6 +58,18 @@ jobs:
           git config --global http.https://github.com/.extraheader "AUTHORIZATION: basic $AUTH_VAL"
           git clone --branch main --single-branch https://github.com/poolsoft/kmbbMobileApp.git .
 
+      - name: En Guncel Kararli Xcode Surumunu Sec
+        run: |
+          echo "Mevcut Xcode kurulumlari:"
+          ls -d /Applications/Xcode*.app || true
+          BEST_XCODE=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -viE 'beta|rc' | sort -V | tail -n 1 || true)
+          if [ -n "$BEST_XCODE" ] && [ -d "$BEST_XCODE/Contents/Developer" ]; then
+            echo "Secilen Xcode: $BEST_XCODE"
+            sudo xcode-select -s "$BEST_XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+          xcodebuild -showsdks | grep iphoneos || true
+
       - name: Flutter Kurulumu
         uses: subosito/flutter-action@v2
         with:
